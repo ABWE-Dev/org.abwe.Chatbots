@@ -74,8 +74,7 @@ Question: {{ Input }}
     [ContentChannelsField("Content Channels", "The content channels to search for responses.", false, "", "", 4)]
     [CustomRadioListField("Style", "The style of the chat", "Inline,Popup", true, "Inline", "", 5)]
     [LinkedPage("Content Channel Item Detail Page", "This page will be used as the landing page for source links that are clicked", true, "", "", 6)]
-    [CustomRadioListField("Pre-Prompt Model", "Using a more expensive model for the pre-prompt can improve results, especially for Anthropic.", "GPT3.5,GPT4,GPT4Turbo,GPT4o,Claude Haiku,Claude Sonnet,Claude Opus,Llama 3", true, "GPT3.5", "", 7, AttributeKey.PrePromptModel)]
-    [CustomRadioListField("Model", "The model to use for the chat. GPT-3.5 is the cheapest, and GPT-4 most expensive. For Anthropic, Opus is the most expensive, and Haiku least.", "GPT3.5,GPT4,GPT4Turbo,GPT4o,Claude Haiku,Claude Sonnet,Claude Opus,Llama 3", true, "GPT3.5", "", 8, AttributeKey.Model)]
+    [TextField("Model", "The model to use for the chat.", true, defaultValue: "gpt-5.4")]
     [LavaField("Conversation Starter", "The Lava template to use to generate the conversation starter.", false, @"", order: 9, key: AttributeKey.ConversationStarter)]
     [TextField("Bot Name", "The name of the bot", false, "Support Assistant", "", 10, AttributeKey.BotName)]
 
@@ -111,7 +110,6 @@ Question: {{ Input }}
         {
             public const string PrePrompt = "PrePrompt";
             public const string Model = "Model";
-            public const string PrePromptModel = "PrePromptModel";
             public const string ConversationStarter = "ConversationStarter";
             public const string BotName = "BotName";
         }
@@ -236,79 +234,9 @@ Question: {{ Input }}
                         using (var writer = new StreamWriter(stream))
                         {
                             var model = GetAttributeValue("Model");
-                            var modelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                            var llmVendor = "openai";
-                            switch (model) {
-                                case "GPT3.5":
-                                    modelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                                    break;
-                                case "GPT4":
-                                    modelToUse = Interfaces.OpenAI.Models.GPT4;
-                                    break;
-                                case "GPT4o":
-                                    modelToUse = Interfaces.OpenAI.Models.GPT4o;
-                                    break;
-                                case "GPT4Turbo":
-                                    modelToUse = Interfaces.OpenAI.Models.GPT4Turbo;
-                                    break;
-                                case "Claude Haiku":
-                                    llmVendor = "anthropic";
-                                    modelToUse = Interfaces.Claude.Models.Haiku;
-                                    break;
-                                case "Claude Sonnet":
-                                    llmVendor = "anthropic";
-                                    modelToUse = Interfaces.Claude.Models.Sonnet;
-                                    break;
-                                case "Claude Opus":
-                                    llmVendor = "anthropic";
-                                    modelToUse = Interfaces.Claude.Models.Opus;
-                                    break;
-                                case "Llama 3":
-                                    llmVendor = "groq";
-                                    modelToUse = Interfaces.Groq.Models.Llama3;
-                                    break;
-                                default:
-                                    modelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                                    break;
-                            }
+                            var modelToUse = model;
+                            var prePromptModelToUse = model;
 
-                            var prePromptModel = GetAttributeValue(AttributeKey.PrePromptModel);
-                            var prePromptModelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                            var prePromptLLMVendor = "openai";
-                            switch (prePromptModel)
-                            {
-                                case "GPT3.5":
-                                    prePromptModelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                                    break;
-                                case "GPT4":
-                                    prePromptModelToUse = Interfaces.OpenAI.Models.GPT4;
-                                    break;
-                                case "GPT4o":
-                                    prePromptModelToUse = Interfaces.OpenAI.Models.GPT4o;
-                                    break;
-                                case "GPT4Turbo":
-                                    prePromptModelToUse = Interfaces.OpenAI.Models.GPT4Turbo;
-                                    break;
-                                case "Claude Haiku":
-                                    prePromptLLMVendor = "anthropic";
-                                    prePromptModelToUse = Interfaces.Claude.Models.Haiku;
-                                    break;
-                                case "Claude Sonnet":
-                                    prePromptLLMVendor = "anthropic";
-                                    prePromptModelToUse = Interfaces.Claude.Models.Sonnet;
-                                    break;
-                                case "Claude Opus":
-                                    prePromptLLMVendor = "anthropic";
-                                    prePromptModelToUse = Interfaces.Claude.Models.Opus;
-                                    break;
-                                case "Llama 3":
-                                    prePromptLLMVendor = "groq";
-                                    prePromptModelToUse = Interfaces.Groq.Models.Llama3;
-                                    break;
-                                default:
-                                    prePromptModelToUse = Interfaces.OpenAI.Models.GPT35Turbo;
-                                    break;
-                            }
                             var openAIKey = Util.GetOpenAIKey();
                             var claudeAPIKey = Util.GetClaudeKey();
                             var groqAPIKey = Util.GetGroqKey();
@@ -316,32 +244,8 @@ Question: {{ Input }}
                             // OpenAI is currently always used for embeddings
                             var openAi = new Interfaces.OpenAI.OpenAI(openAIKey);
 
-                            IResponseGenerator LLM;
-                            IResponseGenerator prepromptLLM;
-                            
-                            switch (llmVendor) {
-                                case "anthropic":
-                                    LLM = new Interfaces.Claude.Claude(claudeAPIKey);
-                                    break;
-                                case "groq":
-                                    LLM = new Interfaces.Groq.Groq(groqAPIKey);
-                                    break;
-                                default:
-                                    LLM = openAi;
-                                    break;
-                            }
-
-                            switch (prePromptLLMVendor) {
-                                case "anthropic":
-                                    prepromptLLM = new Interfaces.Claude.Claude(claudeAPIKey);
-                                    break;
-                                case "groq":
-                                    prepromptLLM = new Interfaces.Groq.Groq(groqAPIKey);
-                                    break;
-                                default:
-                                    prepromptLLM = openAi;
-                                    break;
-                            }
+                            IResponseGenerator LLM = openAi;
+                            IResponseGenerator prepromptLLM = openAi;
 
                             // We get the pre-prompt response first, and use that for the Elasticsearch search
                             var prePrompt = GetPrePrompt(message, history.History.Take(history.History.Count - 1).ToList());
@@ -355,15 +259,22 @@ Question: {{ Input }}
                             // Find matching documents
                             var elasticsearch = new Elasticsearch(openAi, configuration.IndexName);
                             var linkedPage = GetAttributeValue("ContentChannelItemDetailPage");
-                            var docs = await elasticsearch.SearchVector<ContentChannelItemIndex>(revisedQuestion, contentChannelIds);
+                            var docs = await elasticsearch.SearchVector<ContentChannelItemIndex>(revisedQuestion, contentChannelIds)
+                                ?? Array.Empty<ContentChannelItemIndex>();
 
                             // If we're using two-pass chunks, we need to get the larger chunks
                             // to pass to the LLM as it will have more context.
                             var fullDocs = docs.Where(d => d.parentChunkId == null).ToList();
                             var partialDocs = docs.Where(d => d.parentChunkId != null).ToList();
                             var partialParentIds = partialDocs.Select(d => d.parentChunkId.ToString()).Distinct().ToList();
-                            var partialParents = await elasticsearch.GetDocuments<ContentChannelItemIndex>(partialParentIds);
-                            fullDocs.AddRange(partialParents);
+                            if (partialParentIds.Any())
+                            {
+                                var partialParents = await elasticsearch.GetDocuments<ContentChannelItemIndex>(partialParentIds);
+                                if (partialParents != null)
+                                {
+                                    fullDocs.AddRange(partialParents);
+                                }
+                            }
 
                             if (fullDocs != null && fullDocs.Any())
                             {

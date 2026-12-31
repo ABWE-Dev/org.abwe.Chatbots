@@ -25,10 +25,42 @@ namespace org.abwe.Chatbots
     {
         public static string GetOpenAIKey()
         {
-            var avService = new AttributeValueService(new RockContext());
-            var OpenAIComponentGuid = "8D3F25B1-4891-31AA-4FA6-365F5C808563".AsGuid();
-            var attributeValue = avService.Queryable().Where(av => av.Attribute.Key == "SecretKey" && av.Attribute.EntityType.Guid == OpenAIComponentGuid).FirstOrDefault();
-            return attributeValue.Value;
+            var openAIComponentGuid = "8D3F25B1-4891-31AA-4FA6-365F5C808563".AsGuid();
+
+            using (var rockContext = new RockContext())
+            {
+                var openAIComponentEntityTypeId = EntityTypeCache.GetId(openAIComponentGuid);
+                if (openAIComponentEntityTypeId.HasValue)
+                {
+                    var provider = new AIProviderService(rockContext)
+                        .Queryable()
+                        .Where(p => p.ProviderComponentEntityTypeId == openAIComponentEntityTypeId.Value)
+                        .OrderByDescending(p => p.IsActive)
+                        .FirstOrDefault();
+
+                    if (provider != null)
+                    {
+                        provider.LoadAttributes(rockContext);
+                        var storedKey = provider.GetAttributeValue("SecretKey");
+                        if (storedKey.IsNotNullOrWhiteSpace())
+                        {
+                            return Rock.Security.Encryption.DecryptString(storedKey) ?? storedKey;
+                        }
+                    }
+                }
+
+                // Fall back to legacy component-level AttributeValue if present.
+                var avService = new AttributeValueService(rockContext);
+                var attributeValue = avService.Queryable()
+                    .FirstOrDefault(av => av.Attribute.Key == "SecretKey" && av.Attribute.EntityType.Guid == openAIComponentGuid);
+
+                if (attributeValue != null && attributeValue.Value.IsNotNullOrWhiteSpace())
+                {
+                    return Rock.Security.Encryption.DecryptString(attributeValue.Value) ?? attributeValue.Value;
+                }
+
+                return null;
+            }
         }
 
         public static string GetGroqKey()

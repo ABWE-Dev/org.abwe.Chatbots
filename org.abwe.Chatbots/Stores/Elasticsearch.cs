@@ -40,17 +40,44 @@ namespace org.abwe.Chatbots.Stores
 
         public void Connect()
         {
-            var avService = new AttributeValueService(new RockContext());
-            var ElasticSearchComponentId = "97DACCE9-F397-4E7B-9596-783A233FCFCF".AsGuid();
-            var nodeUrl = avService.Queryable().Where(av => av.Attribute.Key == "NodeURL" && av.Attribute.EntityType.Guid == ElasticSearchComponentId).FirstOrDefault();
-            var certificateFingerprint = avService.Queryable().Where(av => av.Attribute.Key == "CertificateFingerprint" && av.Attribute.EntityType.Guid == ElasticSearchComponentId).FirstOrDefault();
-            var Username = avService.Queryable().Where(av => av.Attribute.Key == "UserName" && av.Attribute.EntityType.Guid == ElasticSearchComponentId).FirstOrDefault();
-            var Password = avService.Queryable().Where(av => av.Attribute.Key == "Password" && av.Attribute.EntityType.Guid == ElasticSearchComponentId).FirstOrDefault();
+            var elasticSearchComponentId = "97DACCE9-F397-4E7B-9596-783A233FCFCF".AsGuid();
+            var keys = new[] { "NodeURL", "CertificateFingerprint", "UserName", "Password" };
 
-            var settings = new ElasticsearchClientSettings(new Uri(nodeUrl.Value))
-                .CertificateFingerprint(certificateFingerprint.Value)
-                .Authentication(new BasicAuthentication(Username.Value, Password.Value))
+            Dictionary<string, string> settingsByKey;
+            using (var rockContext = new RockContext())
+            {
+                var avService = new AttributeValueService(rockContext);
+                settingsByKey = avService.Queryable()
+                    .Where(av => av.Attribute.EntityType.Guid == elasticSearchComponentId && keys.Contains(av.Attribute.Key))
+                    .Select(av => new { av.Attribute.Key, av.Value })
+                    .ToList()
+                    .GroupBy(x => x.Key)
+                    .ToDictionary(g => g.Key, g => g.First().Value);
+            }
+
+            settingsByKey.TryGetValue("NodeURL", out var nodeUrl);
+            if (nodeUrl.IsNullOrWhiteSpace())
+            {
+                throw new Exception("Elasticsearch NodeURL is not configured.");
+            }
+
+            var settings = new ElasticsearchClientSettings(new Uri(nodeUrl))
                 .EnableDebugMode();
+
+            if (settingsByKey.TryGetValue("CertificateFingerprint", out var certificateFingerprint) && certificateFingerprint.IsNotNullOrWhiteSpace())
+            {
+                settings = settings.CertificateFingerprint(certificateFingerprint);
+            }
+
+            if (settingsByKey.TryGetValue("UserName", out var username) && username.IsNotNullOrWhiteSpace())
+            {
+                settingsByKey.TryGetValue("Password", out var storedPassword);
+                var password = storedPassword.IsNotNullOrWhiteSpace()
+                    ? (Rock.Security.Encryption.DecryptString(storedPassword) ?? storedPassword)
+                    : string.Empty;
+
+                settings = settings.Authentication(new BasicAuthentication(username, password));
+            }
 
             _client = new ElasticsearchClient(settings);
         }
@@ -98,7 +125,7 @@ namespace org.abwe.Chatbots.Stores
 
             if (!response.IsValidResponse)
             {
-                throw new Exception("Error creating index");
+                throw new Exception($"Error creating index: {response.DebugInformation}", response.ApiCallDetails?.OriginalException);
             }
         }
 
@@ -118,7 +145,7 @@ namespace org.abwe.Chatbots.Stores
 
             if (!response.IsValidResponse)
             {
-                throw new Exception("Error indexing document");
+                throw new Exception($"Error indexing document: {response.DebugInformation}", response.ApiCallDetails?.OriginalException);
             }
         }
 
@@ -138,7 +165,7 @@ namespace org.abwe.Chatbots.Stores
 
             if (!response.IsValidResponse)
             {
-                throw new Exception("Error indexing documents");
+                throw new Exception($"Error indexing documents: {response.DebugInformation}", response.ApiCallDetails?.OriginalException);
             }
         }
 
@@ -192,7 +219,8 @@ namespace org.abwe.Chatbots.Stores
                 return response.Documents;
             }
 
-            return null;
+            ExceptionLogService.LogException(new Exception($"Elasticsearch SearchVector failed: {response.DebugInformation}", response.ApiCallDetails?.OriginalException));
+            return Array.Empty<T>();
         }
 
         public async Task<bool> RemoveContentChannelItemChunks(Guid? contentChannelItemGuid)
@@ -263,6 +291,11 @@ namespace org.abwe.Chatbots.Stores
 
         public async Task<IReadOnlyCollection<T>> GetDocuments<T>(List<string> ids)
         {
+            if (ids == null || !ids.Any())
+            {
+                return Array.Empty<T>();
+            }
+
             if (_client == null)
             {
                 Connect();
@@ -293,7 +326,8 @@ namespace org.abwe.Chatbots.Stores
                 return response.Documents;
             }
 
-            return null;
+            ExceptionLogService.LogException(new Exception($"Elasticsearch GetDocuments failed: {response.DebugInformation}", response.ApiCallDetails?.OriginalException));
+            return Array.Empty<T>();
         }
     }
 }
